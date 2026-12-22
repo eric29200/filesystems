@@ -101,10 +101,9 @@ static void ext2_free_dindirect_blocks(struct inode *inode, int offset, uint32_t
 
 		/* free block */
 		if (blocks[i])
-			ext2_free_indirect_blocks(inode, offset + (i / addr_per_block), &blocks[i], addr_per_block);
+			ext2_free_indirect_blocks(inode, offset + i * addr_per_block, &blocks[i], addr_per_block);
 
 		/* mark parent block dirty */
-		blocks[i] = 0;
 		bh->b_dirt = 1;
 	}
 
@@ -148,10 +147,9 @@ static void ext2_free_tindirect_blocks(struct inode *inode, int offset, uint32_t
 
 		/* free block */
 		if (blocks[i])
-			ext2_free_dindirect_blocks(inode, offset + (i / addr_per_block), &blocks[i], addr_per_block);
+			ext2_free_dindirect_blocks(inode, offset + i * addr_per_block, &blocks[i], addr_per_block);
 
 		/* mark parent block dirty */
-		blocks[i] = 0;
 		bh->b_dirt = 1;
 	}
 
