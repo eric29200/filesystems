@@ -64,7 +64,7 @@ static struct buffer_head *minix_find_entry(struct inode *dir, const char *name,
 		}
 
 		/* name match */
-		if (minix_name_match(name, name_len, de_name, sbi->s_dirsize)) {
+		if (minix_name_match(name, name_len, de_name, sbi->s_name_len)) {
 			*res_de = de;
 			return bh;
 		}

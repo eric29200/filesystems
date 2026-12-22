@@ -31,7 +31,7 @@ int minix_getdents64(struct file *filp, void *dirp, size_t count)
 	for (entries_size = 0, dirent = (struct dirent64 *) dirp;;) {
 		/* read minix dir entry */
 		if (minix_file_read(filp, (char *) de, sbi->s_dirsize) != sbi->s_dirsize)
-			return entries_size;
+			break;
 
 		/* get inode number and file name */
 		if (sbi->s_version == MINIX_V3) {
@@ -47,10 +47,10 @@ int minix_getdents64(struct file *filp, void *dirp, size_t count)
 			continue;
 
 		/* not enough space to fill in next dir entry : break */
-		name_len = strlen(name);
+		name_len = strnlen(name, sbi->s_name_len);
 		if (count < sizeof(struct dirent64) + name_len + 1) {
 			filp->f_pos -= sbi->s_dirsize;
-			return entries_size;
+			break;
 		}
 
 		/* fill in dirent */

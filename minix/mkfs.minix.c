@@ -278,7 +278,7 @@ static int set_super_block()
 				sb1->s_magic = MINIX2_MAGIC2;
 			sb1->s_log_zone_size = 0;
 			sb1->s_max_size = 0x7FFFFFFF;
-			sb1->s_nzones = fs_blocks;
+			sb1->s_zones = fs_blocks;
 			sb1->s_ninodes = fs_inodes;
 			sb1->s_imap_blocks = fs_imap_blocks;
 			sb1->s_zmap_blocks = fs_zmap_blocks;

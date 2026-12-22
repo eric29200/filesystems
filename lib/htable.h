@@ -135,6 +135,9 @@ static inline void htable_delete(struct htable_link *node)
 		*pprev = next;
 	if (next)
 		next->pprev = pprev;
+
+	node->next = NULL;
+	node->pprev = NULL;
 }
 
 #endif

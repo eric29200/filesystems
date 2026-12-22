@@ -236,13 +236,13 @@ static int op_read(const char *pathname, char *buf, size_t length, off_t offset,
 	}
 
 	/* seek to position */
-	err = vfs_lseek(file, offset, SEEK_SET);
-	if (err == -1)
+	if (vfs_lseek(file, offset, SEEK_SET) < 0) {
+		err = -EINVAL;
 		goto out;
+	}
 
 	/* read */
 	err = vfs_read(file, buf, length);
-
 out:
 	if (close_fi)
 		vfs_close(file);
@@ -273,13 +273,13 @@ static int op_write(const char *pathname, const char *buf, size_t length, off_t 
 	}
 
 	/* seek to position */
-	err = vfs_lseek(file, offset, SEEK_SET);
-	if (err == -1)
+	if (vfs_lseek(file, offset, SEEK_SET) < 0) {
+		err = -EINVAL;
 		goto out;
+	}
 
 	/* write */
 	err = vfs_write(file, buf, length);
-
 out:
 	if (close_fi)
 		vfs_close(file);
@@ -398,6 +398,10 @@ static int op_readdir(const char *pathname, void *buf, fuse_fill_dir_t filler, o
 	/* get file */
 	file = (struct file *) fi->fh;
 
+	/* always read directory from the beginning */
+	if (vfs_lseek(file, 0, SEEK_SET) < 0)
+		return -EBADF;
+
 	/* read directory */
 	for (;;) {
 		/* read next entries */
@@ -480,12 +484,26 @@ static int op_access(const char *pathname, int mask)
 static int op_create(const char *pathname, mode_t mode, struct fuse_file_info *fi)
 {
 	struct vfs_data *vfs_data;
+	struct file *file;
+	int err;
 
 	/* get VFS data */
 	vfs_data = fuse_get_context()->private_data;
 
 	/* create file */
-	return vfs_create(vfs_data->sb->s_root_inode, pathname, mode);
+	err = vfs_create(vfs_data->sb->s_root_inode, pathname, mode);
+	if (err)
+		return err;
+
+	/* open file */
+	file = vfs_open(vfs_data->sb->s_root_inode, pathname, fi->flags & ~(O_CREAT | O_EXCL | O_TRUNC), 0);
+	if (!file)
+		return -EIO;
+
+	/* store file */
+	fi->fh = (uint64_t) file;
+
+	return 0;
 }
 
 /*

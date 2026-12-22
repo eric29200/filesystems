@@ -78,10 +78,12 @@ int minix_read_super(struct super_block *sb, void *data)
 		sbi->s_version = MINIX_V2;
 		sbi->s_name_len = 14;
 		sbi->s_dirsize = 16;
+		sbi->s_nzones = msb1->s_zones ? msb1->s_zones : msb1->s_nzones;
 	} else if (sb->s_magic == MINIX2_MAGIC2) {
 		sbi->s_version = MINIX_V2;
 		sbi->s_name_len = 30;
 		sbi->s_dirsize = 32;
+		sbi->s_nzones = msb1->s_zones ? msb1->s_zones : msb1->s_nzones;
 	} else if (*((uint16_t *) (sbi->s_sbh->b_data + 24)) == MINIX3_MAGIC) {
 		msb3 = (struct minix3_super_block *) sbi->s_sbh->b_data;
 		sbi->s_ninodes = msb3->s_ninodes;

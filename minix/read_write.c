@@ -21,20 +21,18 @@ int minix_file_read(struct file *filp, char *buf, int count)
 
 	/* read block by block */
 	for (left = count; left > 0;) {
-		/* read block */
-		bh = minix_bread(filp->f_inode, filp->f_pos / filp->f_inode->i_sb->s_blocksize, 0);
-		if (!bh)
-			goto out;
-
 		/* find position and numbers of chars to read */
 		pos = filp->f_pos % filp->f_inode->i_sb->s_blocksize;
 		nb_chars = filp->f_inode->i_sb->s_blocksize - pos <= left ? filp->f_inode->i_sb->s_blocksize - pos : left;
 
-		/* copy to buffer */
-		memcpy(buf, bh->b_data + pos, nb_chars);
-
-		/* release block */
-		brelse(bh);
+		/* read block (no block = hole in file) */
+		bh = minix_bread(filp->f_inode, filp->f_pos / filp->f_inode->i_sb->s_blocksize, 0);
+		if (bh) {
+			memcpy(buf, bh->b_data + pos, nb_chars);
+			brelse(bh);
+		} else {
+			memset(buf, 0, nb_chars);
+		}
 
 		/* update sizes */
 		filp->f_pos += nb_chars;
@@ -42,7 +40,6 @@ int minix_file_read(struct file *filp, char *buf, int count)
 		left -= nb_chars;
 	}
 
-out:
 	filp->f_inode->i_atime = current_time();
 	filp->f_inode->i_dirt = 1;
 	return count - left;

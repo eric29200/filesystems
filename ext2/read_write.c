@@ -40,7 +40,6 @@ int ext2_file_read(struct file *filp, char *buf, int count)
 		left -= nb_chars;
 	}
 
-out:
 	filp->f_inode->i_atime = current_time();
 	filp->f_inode->i_dirt = 1;
 	return count - left;

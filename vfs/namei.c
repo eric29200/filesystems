@@ -64,21 +64,23 @@ static struct inode *vfs_dir_namei(struct inode *root, struct inode *dir, const 
 			continue;
 
 		/* lookup not implemented */
-		inode->i_ref++;
 		if (!inode->i_op || !inode->i_op->lookup) {
 			vfs_iput(inode);
 			return NULL;
 		}
 
 		/* lookup file */
+		inode->i_ref++;
 		err = inode->i_op->lookup(inode, name, name_len, &tmp);
 		if (err) {
 			vfs_iput(inode);
 			return NULL;
 		}
 						 
-		/* follow symbolic link */
-		inode = vfs_follow_link(inode, tmp);
+		/* follow symbolic link and release parent direcotry */
+		tmp = vfs_follow_link(inode, tmp);
+		vfs_iput(inode);
+		inode = tmp;
 		if (!inode)
 			return NULL;
 	}
@@ -196,8 +198,9 @@ int vfs_open_namei(struct inode *root, const char *pathname, int flags, mode_t m
 		return err;
 	}
 
-	/* follow symbolic link */
+	/* follow symbolic link and release directory */
 	*res_inode = vfs_follow_link(dir, inode);
+	vfs_iput(dir);
 	if (!*res_inode)
 		return -EACCES;
 
@@ -396,7 +399,6 @@ int vfs_link(struct inode *root, const char *oldpath, const char *new_path)
 	err = dir->i_op->link(old_inode, dir, basename, basename_len);
 
 	/* release directory */
-	vfs_iput(old_inode);
 	vfs_iput(dir);
 
 	return err;
@@ -481,7 +483,6 @@ int vfs_rename(struct inode *root, const char *oldpath, const char *newpath)
 	}
 
 	/* rename */
-	new_dir->i_ref++;
 	return old_dir->i_op->rename(old_dir, old_basename, old_basename_len, new_dir, new_basename, new_basename_len);
 }
 

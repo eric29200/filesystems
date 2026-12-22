@@ -47,9 +47,9 @@ found:
 		return NULL;
 
 	/* reset buffer */
+	bh->b_size = sb->s_blocksize;
 	memset(bh->b_data, 0, bh->b_size);
 	bh->b_ref = 1;
-	bh->b_size = sb->s_blocksize;
 	bh->b_sb = sb;
 
 	return bh;

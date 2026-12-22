@@ -351,7 +351,7 @@ static struct buffer_head *minix_inode_getblk(struct inode *inode, uint32_t inod
  */
 static struct buffer_head *minix_block_getblk(struct super_block *sb, struct buffer_head *bh, uint32_t block_block, int create)
 {
-	int i;
+	uint32_t i;
 
 	if (!bh)
 		return NULL;
