@@ -47,8 +47,8 @@ struct super_block *vfs_mount(const char *dev, int fs_type, void *data)
 		case VFS_TARFS_TYPE:
 			sb->s_fd = open(dev, O_RDWR);
 			if (sb->s_fd < 0) {
-				free(sb);
 				fprintf(stderr, "VFS: can't open device %s\n", dev);
+				free(sb);
 				return NULL;
 			}
 			break;
@@ -87,7 +87,9 @@ struct super_block *vfs_mount(const char *dev, int fs_type, void *data)
 
 	/* failed to read super block */
 	if (err) {
-		close(sb->s_fd);
+		if (sb->s_fd >= 0)
+			close(sb->s_fd);
+		free(sb->s_dev);
 		free(sb);
 		return NULL;
 	}

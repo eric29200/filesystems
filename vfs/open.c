@@ -30,22 +30,25 @@ static struct file *vfs_get_empty_file()
 /*
  * Open a file.
  */
-struct file *vfs_open(struct inode *root, const char *pathname, int flags, mode_t mode)
+int vfs_open(struct inode *root, const char *pathname, int flags, mode_t mode, struct file **res_filp)
 {
 	struct inode *inode;
 	struct file *filp;
 	int err;
 
+	/* reset result */
+	*res_filp = NULL;
+
 	/* get an empty file */
 	filp = vfs_get_empty_file();
 	if (!filp)
-		return NULL;
+		return -ENOMEM;
 
 	/* open file */
 	err = vfs_open_namei(root, pathname, flags, mode, &inode);
 	if (err) {
 		free(filp);
-		return NULL;
+		return err;
 	}
 
 	/* set file */
@@ -53,13 +56,20 @@ struct file *vfs_open(struct inode *root, const char *pathname, int flags, mode_
 	filp->f_inode = inode;
 	filp->f_flags = flags;
 	filp->f_pos = 0;
-	filp->f_op = inode->i_op->fops;
+	filp->f_op = inode->i_op ? inode->i_op->fops : NULL;
 
 	/* specific open function */
-	if (filp->f_op && filp->f_op->open)
-		filp->f_op->open(filp);
+	if (filp->f_op && filp->f_op->open) {
+		err = filp->f_op->open(filp);
+		if (err) {
+			vfs_iput(inode);
+			free(filp);
+			return err;
+		}
+	}
 
-	return filp;
+	*res_filp = filp;
+	return 0;
 }
 
 /*

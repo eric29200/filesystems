@@ -317,7 +317,7 @@ static int set_super_block()
 	memset(zmap, 0xFF, fs_zmap_blocks * MINIX_BLOCK_SIZE);
 
 	/* mark data zones free */
-	for (i = fs_firstdatazone; i < fs_blocks; i++)
+	for (i = 1; i <= fs_blocks - fs_firstdatazone; i++)
 		BITMAP_CLR(zmap, i);
 
 	/* mark all inodes free (except first one : MINIX_ROOT_INODE = 1) */
@@ -371,7 +371,7 @@ static int create_root_inode_v1()
 		return err;
 
 	/* mark zone */
-	BITMAP_SET(zmap, fs_firstdatazone);
+	BITMAP_SET(zmap, 1);
 
 	return 0;
 }
@@ -403,7 +403,7 @@ static int create_root_inode_v2()
 		return err;
 
 	/* mark zone */
-	BITMAP_SET(zmap, fs_firstdatazone);
+	BITMAP_SET(zmap, 1);
 
 	return 0;
 }
@@ -430,7 +430,7 @@ static int set_root_inode()
 		strcpy(p + sizeof(uint16_t), ".");
 		p += fs_dirsize;
 		*((uint16_t *) p) = MINIX_ROOT_INODE;
-		strcpy(p + sizeof(uint16_t), ".");
+		strcpy(p + sizeof(uint16_t), "..");
 	}
 
 	/* create root inode */

@@ -269,10 +269,8 @@ static struct buffer_head *ext2_inode_getblk(struct inode *inode, int inode_bloc
 
 		/* create new block */
 		ext2_inode->i_data[inode_block] = ext2_new_block(inode, goal);
-		if (ext2_inode->i_data[inode_block]) {
-			inode->i_blocks++;
+		if (ext2_inode->i_data[inode_block])
 			inode->i_dirt = 1;
-		}
 	}
 
 	/* check block */

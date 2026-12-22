@@ -11,6 +11,7 @@
 #include "ftpfs/ftpfs.h"
 
 #define DIR_BUF_SIZE			4096
+#define RENAME_NO_REPLACE		(1 << 0)
 
 /*
  * VFS data.
@@ -127,9 +128,23 @@ static int op_symlink(const char *target, const char *linkpath)
 static int op_rename(const char *oldpath, const char *newpath, unsigned int flags)
 {
 	struct vfs_data *vfs_data;
+	struct inode *inode;
 
 	/* get VFS data */
 	vfs_data = fuse_get_context()->private_data;
+
+	/* only RENAME_NOREPLACE is supported */
+	if (flags & ~RENAME_NO_REPLACE)
+		return -EINVAL;
+
+	/* don't replace an existing file */
+	if (flags & RENAME_NO_REPLACE) {
+		inode = vfs_namei(vfs_data->sb->s_root_inode, NULL, newpath, 0);
+		if (inode) {
+			vfs_iput(inode);
+			return -EEXIST;
+		}
+	}
 
 	/* rename file */
 	return vfs_rename(vfs_data->sb->s_root_inode, oldpath, newpath);
@@ -198,14 +213,15 @@ static int op_open(const char *pathname, struct fuse_file_info *fi)
 {
 	struct vfs_data *vfs_data;
 	struct file *file;
+	int err;
 
 	/* get VFS data */
 	vfs_data = fuse_get_context()->private_data;
 
 	/* open file */
-	file = vfs_open(vfs_data->sb->s_root_inode, pathname, fi->flags, 0);
-	if (!file)
-		return -ENOENT;
+	err = vfs_open(vfs_data->sb->s_root_inode, pathname, fi->flags, 0, &file);
+	if (err)
+		return err;
 
 	/* store file */
 	fi->fh = (uint64_t) file;
@@ -228,9 +244,9 @@ static int op_read(const char *pathname, char *buf, size_t length, off_t offset,
 
 	/* open file if needed */
 	if (!file) {
-		file = vfs_open(vfs_data->sb->s_root_inode, pathname, O_RDONLY, 0);
-		if (!file)
-			return -1;
+		err = vfs_open(vfs_data->sb->s_root_inode, pathname, O_RDONLY, 0, &file);
+		if (err)
+			return err;
 
 		close_fi = 1;
 	}
@@ -265,9 +281,9 @@ static int op_write(const char *pathname, const char *buf, size_t length, off_t 
 
 	/* open file if needed */
 	if (!file) {
-		file = vfs_open(vfs_data->sb->s_root_inode, pathname, O_WRONLY, 0);
-		if (!file)
-			return -1;
+		err = vfs_open(vfs_data->sb->s_root_inode, pathname, O_WRONLY, 0, &file);
+		if (err)
+			return err;
 
 		close_fi = 1;
 	}
@@ -496,9 +512,9 @@ static int op_create(const char *pathname, mode_t mode, struct fuse_file_info *f
 		return err;
 
 	/* open file */
-	file = vfs_open(vfs_data->sb->s_root_inode, pathname, fi->flags & ~(O_CREAT | O_EXCL | O_TRUNC), 0);
-	if (!file)
-		return -EIO;
+	err = vfs_open(vfs_data->sb->s_root_inode, pathname, fi->flags & ~(O_CREAT | O_EXCL | O_TRUNC), 0, &file);
+	if (err)
+		return err;
 
 	/* store file */
 	fi->fh = (uint64_t) file;

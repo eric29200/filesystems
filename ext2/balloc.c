@@ -70,7 +70,7 @@ int ext2_new_block(struct inode *inode, uint32_t goal)
 		/* get group descriptor */
 		gdp = ext2_get_group_desc(inode->i_sb, group_no, &gdp_bh);
 		if (!gdp)
-			return -EIO;
+			return 0;
 
 		/* no free blocks in this group */
 		if (!le16toh(gdp->bg_free_blocks_count))
@@ -79,7 +79,7 @@ int ext2_new_block(struct inode *inode, uint32_t goal)
 		/* get group blocks bitmap */
 		bitmap_bh = ext2_read_block_bitmap(inode->i_sb, group_no);
 		if (!bitmap_bh)
-			return -EIO;
+			return 0;
 
 		/* get first free block from bitmap */
 		grp_alloc_block = ext2_get_free_bitmap(inode->i_sb, bitmap_bh);
@@ -110,6 +110,7 @@ allocated:
 	bwrite(sbi->s_sbh);
 
 	/* mark inode dirty */
+	inode->i_blocks += inode->i_sb->s_blocksize / 512;
 	inode->i_dirt = 1;
 
 	/* compute global position of block */
@@ -164,6 +165,11 @@ int ext2_free_block(struct inode *inode, uint32_t block)
 	sbi->s_es->s_free_blocks_count = htole32(le32toh(sbi->s_es->s_free_blocks_count) + 1);
 	sbi->s_sbh->b_dirt = 1;
 	bwrite(sbi->s_sbh);
+
+	/* update inode blocks count */
+	if (inode->i_blocks >= inode->i_sb->s_blocksize / 512)
+		inode->i_blocks -= inode->i_sb->s_blocksize / 512;
+	inode->i_dirt = 1;
 
 	return 0;
 }

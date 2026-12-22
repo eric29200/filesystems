@@ -110,19 +110,14 @@ struct buffer_head *sb_bread(struct super_block *sb, uint32_t block)
 	if (bh->b_uptodate)
 		return bh;
 
-	/* seek to block */
-	if (lseek(sb->s_fd, block * sb->s_blocksize, SEEK_SET) == -1)
-		goto err;
-
 	/* read block */
-	if (read(sb->s_fd, bh->b_data, sb->s_blocksize) != sb->s_blocksize)
+	if (pread(sb->s_fd, bh->b_data, sb->s_blocksize, (off_t) block * sb->s_blocksize) != sb->s_blocksize)
 		goto err;
 
 	bh->b_uptodate = 1;
 	return bh;
 err:
-	bh->b_ref = 0;
-	free(bh->b_data);
+	bh->b_ref--;
 	return NULL;
 }
 
@@ -131,15 +126,18 @@ err:
  */
 int bwrite(struct buffer_head *bh)
 {
+	struct super_block *sb;
+
 	if (!bh)
 		return -EINVAL;
 
 	/* seek to block */
-	if (lseek(bh->b_sb->s_fd, bh->b_block * bh->b_sb->s_blocksize, SEEK_SET) == -1)
+	sb = bh->b_sb;
+	if (lseek(sb->s_fd, bh->b_block * sb->s_blocksize, SEEK_SET) == -1)
 		return -EIO;
 
 	/* write block */
-	if (write(bh->b_sb->s_fd, bh->b_data, bh->b_sb->s_blocksize) != bh->b_sb->s_blocksize)
+	if (pwrite(bh->b_sb->s_fd, bh->b_data, bh->b_sb->s_blocksize, (off_t) bh->b_block * sb->s_blocksize) != bh->b_sb->s_blocksize)
 		return -EIO;
 
 	/* mark buffer clear */

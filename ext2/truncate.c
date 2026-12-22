@@ -147,7 +147,7 @@ static void ext2_free_tindirect_blocks(struct inode *inode, int offset, uint32_t
 
 		/* free block */
 		if (blocks[i])
-			ext2_free_dindirect_blocks(inode, offset + i * addr_per_block, &blocks[i], addr_per_block);
+			ext2_free_dindirect_blocks(inode, offset + i * addr_per_block * addr_per_block, &blocks[i], addr_per_block);
 
 		/* mark parent block dirty */
 		bh->b_dirt = 1;

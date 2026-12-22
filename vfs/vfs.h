@@ -186,7 +186,7 @@ int vfs_access(struct inode *root, const char *pathname, int flags);
 int vfs_chmod(struct inode *root, const char *pathname, mode_t mode);
 int vfs_chown(struct inode *root, const char *pathname, uid_t uid, gid_t gid);
 int vfs_utimens(struct inode *root, const char *pathname, const struct timespec times[2], int flags);
-struct file *vfs_open(struct inode *root, const char *pathname, int flags, mode_t mode);
+int vfs_open(struct inode *root, const char *pathname, int flags, mode_t mode, struct file **res_filp);
 int vfs_close(struct file *filp);
 ssize_t vfs_read(struct file *filp, char *buf, int count);
 ssize_t vfs_write(struct file *filp, const char *buf, int count);

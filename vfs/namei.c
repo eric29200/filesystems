@@ -198,6 +198,13 @@ int vfs_open_namei(struct inode *root, const char *pathname, int flags, mode_t m
 		return err;
 	}
 
+	/* file exists : fail if exclusive creation was requested */
+	if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+		vfs_iput(inode);
+		vfs_iput(dir);
+		return -EEXIST;
+	}
+
 	/* follow symbolic link and release directory */
 	*res_inode = vfs_follow_link(dir, inode);
 	vfs_iput(dir);
