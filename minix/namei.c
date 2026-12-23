@@ -653,12 +653,65 @@ int minix_symlink(struct inode *dir, const char *name, size_t name_len, const ch
 }
 
 /*
+ * Get inode number of a Minix directory entry.
+ */
+static inline ino_t minix_de_ino(struct minix_sb_info *sbi, void *de)
+{
+	if (sbi->s_version == MINIX_V3)
+		return ((struct minix3_dir_entry *) de)->d_inode;
+
+	return ((struct minix1_dir_entry *) de)->d_inode;
+}
+
+/*
+ * Check if dir is ancestor (or the same directory).
+ */
+static int minix_is_ancestor(struct inode *ancestor, struct inode *dir)
+{
+	struct minix_sb_info *sbi = minix_sb(dir->i_sb);
+	struct inode *inode, *parent;
+	struct buffer_head *bh;
+	ino_t ino;
+	void *de;
+
+	dir->i_ref++;
+	for (inode = dir;;) {
+		/* found ancestor */
+		if (inode->i_ino == ancestor->i_ino) {
+			vfs_iput(inode);
+			return 1;
+		}
+
+		/* reached root */
+		if (inode->i_ino == MINIX_ROOT_INODE)
+			break;
+
+		/* get parent directory */
+		bh = minix_find_entry(inode, "..", 2, &de);
+		if (!bh)
+			break;
+		ino = minix_de_ino(sbi, de);
+		brelse(bh);
+
+		/* go to parent directory */
+		parent = vfs_iget(inode->i_sb, ino);
+		vfs_iput(inode);
+		inode = parent;
+		if (!inode)
+			return 0;
+	}
+
+	vfs_iput(inode);
+	return 0;
+}
+
+/*
  * Rename a Minix file.
  */
 int minix_rename(struct inode *old_dir, const char *old_name, size_t old_name_len, struct inode *new_dir, const char *new_name, size_t new_name_len)
 {
+	struct buffer_head *old_bh = NULL, *new_bh = NULL, *bh;
 	struct inode *old_inode = NULL, *new_inode = NULL;
-	struct buffer_head *old_bh = NULL, *new_bh = NULL;
 	struct minix_sb_info *sbi;
 	ino_t old_ino, new_ino;
 	void *old_de, *new_de;
@@ -685,6 +738,12 @@ int minix_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 		goto out;
 	}
 
+	/* don't allow to move a directory inside itself */
+	if (S_ISDIR(old_inode->i_mode) && old_dir->i_ino != new_dir->i_ino && minix_is_ancestor(old_inode, new_dir)) {
+		err = -EINVAL;
+		goto out;
+	}
+
 	/* find new entry (if exists) or add new one */
 	new_bh = minix_find_entry(new_dir, new_name, new_name_len, &new_de);
 	if (new_bh) {
@@ -708,6 +767,20 @@ int minix_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 			goto out;
 		}
 
+		/* a directory can only replace an empty directory */
+		if (S_ISDIR(old_inode->i_mode) && !S_ISDIR(new_inode->i_mode)) {
+			err = -ENOTDIR;
+			goto out;
+		}
+		if (!S_ISDIR(old_inode->i_mode) && S_ISDIR(new_inode->i_mode)) {
+			err = -EISDIR;
+			goto out;
+		}
+		if (S_ISDIR(new_inode->i_mode) && !minix_empty_dir(new_inode)) {
+			err = -ENOTEMPTY;
+			goto out;
+		}
+
 		/* modify new directory entry inode */
 		sbi = minix_sb(old_dir->i_sb);
 		if (sbi->s_version == MINIX_V3)
@@ -716,9 +789,15 @@ int minix_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 			((struct minix1_dir_entry *) new_de)->d_inode = old_inode->i_ino;
 
 		/* update new inode */
-		new_inode->i_nlinks--;
-		new_inode->i_atime = new_inode->i_mtime = current_time();
+		if (S_ISDIR(new_inode->i_mode)) {
+			new_inode->i_nlinks = 0;
+			new_dir->i_nlinks--;
+		} else {
+			new_inode->i_nlinks--;
+		}
+		new_inode->i_ctime = current_time();
 		new_inode->i_dirt = 1;
+		new_bh->b_dirt = 1;
 	} else {
 		/* add new entry */
 		err = minix_add_entry(new_dir, new_name, new_name_len, old_inode);
@@ -736,6 +815,22 @@ int minix_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 		memset(((struct minix1_dir_entry *) old_de)->d_name, 0, sbi->s_name_len);
 	}
 	old_bh->b_dirt = 1;
+
+	/* directory moved to another directory : update '..' entry and links */
+	if (S_ISDIR(old_inode->i_mode) && old_dir->i_ino != new_dir->i_ino) {
+		bh = minix_bread(old_inode, 0, 0);
+		if (bh) {
+			if (sbi->s_version == MINIX_V3)
+				((struct minix3_dir_entry *) (bh->b_data + sbi->s_dirsize))->d_inode = new_dir->i_ino;
+			else
+				((struct minix1_dir_entry *) (bh->b_data + sbi->s_dirsize))->d_inode = new_dir->i_ino;
+			bh->b_dirt = 1;
+			brelse(bh);
+		}
+
+		old_dir->i_nlinks--;
+		new_dir->i_nlinks++;
+	}
 
 	/* update old and new directories */
 	old_dir->i_atime = old_dir->i_mtime = current_time();

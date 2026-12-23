@@ -199,4 +199,34 @@ static inline struct minix_inode_info *minix_i(struct inode *inode)
 	return container_of(inode, struct minix_inode_info, vfs_inode);
 }
 
+/*
+ * Get number of zone addresses in an indirect block.
+ */
+static inline int minix_addr_per_block(struct super_block *sb)
+{
+	return minix_sb(sb)->s_version == MINIX_V1 ? sb->s_blocksize / 2 : sb->s_blocksize / 4;
+}
+
+/*
+ * Get zone address of an indirect block.
+ */
+static inline uint32_t minix_get_zone(struct super_block *sb, char *data, int i)
+{
+	if (minix_sb(sb)->s_version == MINIX_V1)
+		return ((uint16_t *) data)[i];
+
+	return ((uint32_t *) data)[i];
+}
+
+/*
+ * Set zone address on an indirect block.
+ */
+static inline void minix_set_zone(struct super_block *sb, char *data, int i, uint32_t zone)
+{
+	if (minix_sb(sb)->s_version == MINIX_V1)
+		((uint16_t *) data)[i] = zone;
+	else
+		((uint32_t *) data)[i] = zone;
+}
+
 #endif

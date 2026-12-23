@@ -680,13 +680,53 @@ int ext2_symlink(struct inode *dir, const char *name, size_t name_len, const cha
 }
 
 /*
+ * Check if directory ancestor is an ancestor of dir (or is dir itself).
+ */
+static int ext2_is_ancestor(struct inode *ancestor, struct inode *dir)
+{
+	struct inode *inode, *parent;
+	struct ext2_dir_entry *de;
+	struct buffer_head *bh;
+	ino_t ino;
+
+	for (inode = dir, inode->i_ref++;;) {
+		/* found ancestor */
+		if (inode->i_ino == ancestor->i_ino) {
+			vfs_iput(inode);
+			return 1;
+		}
+
+		/* reached root */
+		if (inode->i_ino == EXT2_ROOT_INO)
+			break;
+
+		/* get parent directory */
+		bh = ext2_find_entry(inode, "..", 2, &de);
+		if (!bh)
+			break;
+		ino = le32toh(de->d_inode);
+		brelse(bh);
+
+		/* go to parent directory */
+		parent = vfs_iget(inode->i_sb, ino);
+		vfs_iput(inode);
+		inode = parent;
+		if (!inode)
+			return 0;
+	}
+
+	vfs_iput(inode);
+	return 0;
+}
+
+/*
  * Rename a file.
  */
 int ext2_rename(struct inode *old_dir, const char *old_name, size_t old_name_len, struct inode *new_dir, const char *new_name, size_t new_name_len)
 {
+	struct buffer_head *old_bh = NULL, *new_bh = NULL, *bh;
 	struct inode *old_inode = NULL, *new_inode = NULL;
-	struct buffer_head *old_bh = NULL, *new_bh = NULL;
-	struct ext2_dir_entry *old_de, *new_de;
+	struct ext2_dir_entry *old_de, *new_de, *de;
 	ino_t old_ino, new_ino;
 	int err;
 
@@ -704,6 +744,12 @@ int ext2_rename(struct inode *old_dir, const char *old_name, size_t old_name_len
 	old_inode = vfs_iget(old_dir->i_sb, old_ino);
 	if (!old_inode) {
 		err = -ENOSPC;
+		goto out;
+	}
+
+	/* do not allow to move a directory inside itself */
+	if (S_ISDIR(old_inode->i_mode) && old_dir->i_ino != new_dir->i_ino && ext2_is_ancestor(old_inode, new_dir)) {
+		err = -EINVAL;
 		goto out;
 	}
 
@@ -726,12 +772,32 @@ int ext2_rename(struct inode *old_dir, const char *old_name, size_t old_name_len
 			goto out;
 		}
 
+		/* a directory can only replace an empty directory, a file can only replace a file */
+		if (S_ISDIR(old_inode->i_mode) && !S_ISDIR(new_inode->i_mode)) {
+			err = -ENOTDIR;
+			goto out;
+		}
+		if (!S_ISDIR(old_inode->i_mode) && S_ISDIR(new_inode->i_mode)) {
+			err = -EISDIR;
+			goto out;
+		}
+		if (S_ISDIR(new_inode->i_mode) && !ext2_empty_dir(new_inode)) {
+			err = -ENOTEMPTY;
+			goto out;
+		}
+
 		/* modify new directory entry inode */
 		new_de->d_inode = htole32(old_inode->i_ino);
 
 		/* update new inode */
-		new_inode->i_nlinks--;
-		new_inode->i_atime = new_inode->i_mtime = current_time();
+		new_bh->b_dirt = 1;
+		if (S_ISDIR(new_inode->i_mode)) {
+			new_inode->i_nlinks = 0;
+			new_dir->i_nlinks--;
+		} else {
+			new_inode->i_nlinks--;
+		}
+		new_inode->i_ctime = current_time();
 		new_inode->i_dirt = 1;
 	} else {
 		/* add new entry */
@@ -747,6 +813,21 @@ int ext2_rename(struct inode *old_dir, const char *old_name, size_t old_name_len
 
 	/* mark old directory buffer dirty */
 	old_bh->b_dirt = 1;
+
+	/* directory moved to another directory : update '..' entry (second entry of first block) and links */
+	if (S_ISDIR(old_inode->i_mode) && old_dir->i_ino != new_dir->i_ino) {
+		bh = ext2_bread(old_inode, 0, 0);
+		if (bh) {
+			de = (struct ext2_dir_entry *) bh->b_data;
+			de = (struct ext2_dir_entry *) ((char *) de + le16toh(de->d_rec_len));
+			de->d_inode = htole32(new_dir->i_ino);
+			bh->b_dirt = 1;
+			brelse(bh);
+		}
+
+		old_dir->i_nlinks--;
+		new_dir->i_nlinks++;
+	}
 
 	/* update old and new directories */
 	old_dir->i_atime = old_dir->i_mtime = current_time();

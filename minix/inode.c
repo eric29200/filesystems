@@ -357,11 +357,11 @@ static struct buffer_head *minix_block_getblk(struct super_block *sb, struct buf
 		return NULL;
 
 	/* create block if needed */
-	i = ((uint32_t *) bh->b_data)[block_block];
+	i = minix_get_zone(sb, bh->b_data, block_block);
 	if (create && !i) {
 		i = minix_new_block(sb);
 		if (i) {
-			((uint32_t *) bh->b_data)[block_block] = i;
+			minix_set_zone(sb, bh->b_data, block_block, i);
 			bh->b_dirt = 1;
 		}
 	}
@@ -394,7 +394,7 @@ struct buffer_head *minix_bread(struct inode *inode, uint32_t block, int create)
 		return NULL;
 
 	/* compute number of addresses per block */
-	addr_per_block = sb->s_blocksize / 4;
+	addr_per_block = minix_addr_per_block(sb);
 
 	/* direct block */
 	if (block < 7)

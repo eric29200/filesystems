@@ -156,6 +156,37 @@ static int memfs_empty_dir(struct inode *inode)
 }
 
 /*
+ * Check if directory ancestor is an ancestor of dir (or is dir itself).
+ */
+static int memfs_is_ancestor(struct inode *ancestor, struct inode *dir)
+{
+	struct memfs_dir_entry *de;
+	struct inode *inode, *parent;
+
+	for (inode = dir, inode->i_ref++;;) {
+		/* found ancestor */
+		if (inode->i_ino == ancestor->i_ino) {
+			vfs_iput(inode);
+			return 1;
+		}
+
+		/* reached root */
+		if (inode->i_ino == MEMFS_ROOT_INODE || memfs_find_entry(inode, "..", 2, &de))
+			break;
+
+		/* go to parent directory */
+		parent = vfs_iget(inode->i_sb, de->d_inode);
+		vfs_iput(inode);
+		inode = parent;
+		if (!inode)
+			return 0;
+	}
+
+	vfs_iput(inode);
+	return 0;
+}
+
+/*
  * Lookup for a file in a directory.
  */
 int memfs_lookup(struct inode *dir, const char *name, size_t name_len, struct inode **res_inode)
@@ -507,7 +538,8 @@ int memfs_symlink(struct inode *dir, const char *name, size_t name_len, const ch
 int memfs_rename(struct inode *old_dir, const char *old_name, size_t old_name_len, struct inode *new_dir, const char *new_name, size_t new_name_len)
 {
 	struct inode *old_inode = NULL, *new_inode = NULL;
-	struct memfs_dir_entry *old_de, *new_de;
+	struct memfs_dir_entry *old_de, *new_de, *de;
+	size_t old_de_off;
 	int err;
 
 	/* find old entry */
@@ -515,10 +547,19 @@ int memfs_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 	if (err)
 		goto out;
 
+	/* remember entry offset : memfs_add_entry() may reallocate directory data */
+	old_de_off = (char *) old_de - memfs_i(old_dir)->i_data;
+
 	/* get old inode */
 	old_inode = vfs_iget(old_dir->i_sb, old_de->d_inode);
 	if (!old_inode) {
 		err = -ENOSPC;
+		goto out;
+	}
+
+	/* do not allow to move a directory inside itself */
+	if (S_ISDIR(old_inode->i_mode) && old_dir->i_ino != new_dir->i_ino && memfs_is_ancestor(old_inode, new_dir)) {
+		err = -EINVAL;
 		goto out;
 	}
 
@@ -538,12 +579,32 @@ int memfs_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 			goto out;
 		}
 
+		/* a directory can only replace an empty directory, a file can only replace a file */
+		if (S_ISDIR(old_inode->i_mode) && !S_ISDIR(new_inode->i_mode)) {
+			err = -ENOTDIR;
+			goto out;
+		}
+		if (!S_ISDIR(old_inode->i_mode) && S_ISDIR(new_inode->i_mode)) {
+			err = -EISDIR;
+			goto out;
+		}
+		if (S_ISDIR(new_inode->i_mode) && !memfs_empty_dir(new_inode)) {
+			err = -ENOTEMPTY;
+			goto out;
+		}
+
 		/* modify new directory entry inode */
 		new_de->d_inode = old_inode->i_ino;
 
 		/* update new inode */
-		new_inode->i_nlinks--;
-		new_inode->i_atime = new_inode->i_mtime = current_time();
+		/* update new inode (a replaced directory loses its '.' link and its parent's '..' link) */
+		if (S_ISDIR(new_inode->i_mode)) {
+			new_inode->i_nlinks = 0;
+			new_dir->i_nlinks--;
+		} else {
+			new_inode->i_nlinks--;
+		}
+		new_inode->i_ctime = current_time();
 		new_inode->i_dirt = 1;
 	} else {
 		/* add new entry */
@@ -553,7 +614,18 @@ int memfs_rename(struct inode *old_dir, const char *old_name, size_t old_name_le
 	}
 
 	/* remove old directory entry */
+	old_de = (struct memfs_dir_entry *) (memfs_i(old_dir)->i_data + old_de_off);
 	old_de->d_inode = 0;
+
+	/* directory moved to another directory : update '..' entry (second entry) and links */
+	if (S_ISDIR(old_inode->i_mode) && old_dir->i_ino != new_dir->i_ino) {
+		de = (struct memfs_dir_entry *) memfs_i(old_inode)->i_data;
+		de = (struct memfs_dir_entry *) ((char *) de + de->d_rec_len);
+		de->d_inode = new_dir->i_ino;
+
+		old_dir->i_nlinks--;
+		new_dir->i_nlinks++;
+	}
 
 	/* update old and new directories */
 	old_dir->i_atime = old_dir->i_mtime = current_time();

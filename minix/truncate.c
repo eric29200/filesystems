@@ -3,9 +3,6 @@
 #include "minix.h"
 
 #define DIRECT_BLOCK(inode)			(((inode)->i_size + (inode)->i_sb->s_blocksize - 1) / (inode)->i_sb->s_blocksize)
-#define INDIRECT_BLOCK(inode, offset)		(DIRECT_BLOCK((inode)) - offset)
-#define DINDIRECT_BLOCK(inode, offset)		(INDIRECT_BLOCK(inode, offset) / addr_per_block)
-#define TINDIRECT_BLOCK(inode, offset)		(INDIRECT_BLOCK(inode, offset) / (addr_per_block * addr_per_block))
 
 
 /*
@@ -30,140 +27,72 @@ static void minix_free_direct_blocks(struct inode *inode)
 }
 
 /*
- * Free Minix single indirect blocks.
+ * Check if an indirect block is empty.
  */
-static void minix_free_indirect_blocks(struct inode *inode, int offset, uint32_t *block, int addr_per_block)
+static int minix_empty_indirect_block(struct super_block *sb, struct buffer_head *bh, int addr_per_block)
 {
-	struct buffer_head *bh;
-	uint32_t *blocks;
 	int i;
 
-	if (!*block)
-		return;
-
-	/* get block */
-	bh = sb_bread(inode->i_sb, *block);
-	if (!bh)
-		return;
-
-	/* free all pointed blocks */
-	blocks = (uint32_t * ) bh->b_data;
-	for (i = INDIRECT_BLOCK(inode, offset); i < addr_per_block; i++) {
-		if (i < 0)
-			i = 0;
-
-		/* free block */
-		if (blocks[i])
-			minix_free_block(inode->i_sb, blocks[i]);
-
-		/* mark parent block dirty */
-		blocks[i] = 0;
-		bh->b_dirt = 1;
-	}
-
-	/* get first used address */
 	for (i = 0; i < addr_per_block; i++)
-		if (blocks[i])
-			break;
+		if (minix_get_zone(sb, bh->b_data, i))
+			return 0;
 
-	/* indirect block not used anymore : free it */
-	if (i >= addr_per_block) {
-		minix_free_block(inode->i_sb, *block);
-		*block = 0;
-	}
-
-	/* release buffer */
-	brelse(bh);
+	return 1;
 }
 
 /*
- * Free Minix double indirect blocks.
+ * Free Minix indirect blocks (level = 1 : single, 2 : double, 3 : triple indirect).
  */
-static void minix_free_dindirect_blocks(struct inode *inode, int offset, uint32_t *block, int addr_per_block)
+static void minix_free_indirect_level(struct inode *inode, long offset, uint32_t *block, int addr_per_block, int level)
 {
+	struct super_block *sb = inode->i_sb;
+	long keep, span, start, i;
 	struct buffer_head *bh;
-	uint32_t *blocks;
-	int i;
+	uint32_t zone;
 
 	if (!*block)
 		return;
 
+	/* number of file blocks addressed by each entry of this block */
+	for (span = 1, i = 1; i < level; i++)
+		span *= addr_per_block;
+
+	/* number of file blocks to keep in this sub tree */
+	keep = (long) DIRECT_BLOCK(inode) - offset;
+	start = keep <= 0 ? 0 : keep / span;
+
 	/* get block */
-	bh = sb_bread(inode->i_sb, *block);
+	bh = sb_bread(sb, *block);
 	if (!bh)
 		return;
 
 	/* free all pointed blocks */
-	blocks = (uint32_t * ) bh->b_data;
-	for (i = DINDIRECT_BLOCK(inode, offset); i < addr_per_block; i++) {
-		if (i < 0)
-			i = 0;
+	for (i = start; i < addr_per_block; i++) {
+		zone = minix_get_zone(sb, bh->b_data, i);
+		if (!zone)
+			continue;
 
-		/* free block */
-		if (blocks[i])
-			minix_free_indirect_blocks(inode, offset + (i / addr_per_block), &blocks[i], addr_per_block);
+		if (level == 1) {
+			minix_free_block(sb, zone);
+			zone = 0;
+		} else {
+			minix_free_indirect_level(inode, offset + i * span, &zone, addr_per_block, level - 1);
+		}
 
-		/* mark parent block dirty */
-		blocks[i] = 0;
-		bh->b_dirt = 1;
+		/* child freed : clear entry */
+		if (!zone) {
+			minix_set_zone(sb, bh->b_data, i, 0);
+			bh->b_dirt = 1;
+		}
 	}
-
-	/* get first used address */
-	for (i = 0; i < addr_per_block; i++)
-		if (blocks[i])
-			break;
 
 	/* indirect block not used anymore : free it */
-	if (i >= addr_per_block) {
-		minix_free_block(inode->i_sb, *block);
+	if (minix_empty_indirect_block(sb, bh, addr_per_block)) {
+		brelse(bh);
+		minix_free_block(sb, *block);
+		minix_free_block(sb, *block);
 		*block = 0;
-	}
-
-	/* release buffer */
-	brelse(bh);
-}
-
-/*
- * Free Minix triple indirect blocks.
- */
-static void minix_free_tindirect_blocks(struct inode *inode, int offset, uint32_t *block, int addr_per_block)
-{
-	struct buffer_head *bh;
-	uint32_t *blocks;
-	int i;
-
-	if (!*block)
 		return;
-
-	/* get block */
-	bh = sb_bread(inode->i_sb, *block);
-	if (!bh)
-		return;
-
-	/* free all pointed blocks */
-	blocks = (uint32_t * ) bh->b_data;
-	for (i = TINDIRECT_BLOCK(inode, offset); i < addr_per_block; i++) {
-		if (i < 0)
-			i = 0;
-
-		/* free block */
-		if (blocks[i])
-			minix_free_dindirect_blocks(inode, offset + (i / addr_per_block), &blocks[i], addr_per_block);
-
-		/* mark parent block dirty */
-		blocks[i] = 0;
-		bh->b_dirt = 1;
-	}
-
-	/* get first used address */
-	for (i = 0; i < addr_per_block; i++)
-		if (blocks[i])
-			break;
-
-	/* indirect block not used anymore : free it */
-	if (i >= addr_per_block) {
-		minix_free_block(inode->i_sb, *block);
-		*block = 0;
 	}
 
 	/* release buffer */
@@ -178,24 +107,21 @@ void minix_truncate(struct inode *inode)
 	struct minix_inode_info *minix_inode = minix_i(inode);
 	int addr_per_block;
 
-	/* only allowed on regular files and directories */
-	if (!inode || !(S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode)))
+	/* only allowed on regular files, directories and symbolic links */
+	if (!inode || !(S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) || S_ISLNK(inode->i_mode)))
 		return;
 
 	/* compute number of addressed per block */
-	if (minix_sb(inode->i_sb)->s_version == MINIX_V1)
-		addr_per_block = inode->i_sb->s_blocksize / 2;
-	else
-		addr_per_block = inode->i_sb->s_blocksize / 4;
+	addr_per_block = minix_addr_per_block(inode->i_sb);
 
 	/* free direct, indirect and double indirect blocks */
 	minix_free_direct_blocks(inode);
-	minix_free_indirect_blocks(inode, 7, &minix_inode->i_zone[7], addr_per_block);
-	minix_free_dindirect_blocks(inode, 7 + addr_per_block, &minix_inode->i_zone[8], addr_per_block);
+	minix_free_indirect_level(inode, 7, &minix_inode->i_zone[7], addr_per_block, 1);
+	minix_free_indirect_level(inode, 7 + addr_per_block, &minix_inode->i_zone[8], addr_per_block, 2);
 
 	/* if Minix 2/3, free triple indirect blocks */
 	if (minix_sb(inode->i_sb)->s_version != MINIX_V1)
-		minix_free_tindirect_blocks(inode, 7 + addr_per_block + addr_per_block * addr_per_block, &minix_inode->i_zone[9], addr_per_block);
+		minix_free_indirect_level(inode, 7 + addr_per_block + (long) addr_per_block * addr_per_block, &minix_inode->i_zone[9], addr_per_block, 3);
 
 	/* mark inode dirty */
 	inode->i_mtime = inode->i_ctime = current_time();
