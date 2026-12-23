@@ -148,7 +148,7 @@ static int bfs_move_blocks(struct super_block *sb, uint32_t start, uint32_t end,
 
 	/* move block by block */
 	for (i = start; i <= end; i++)
-		if (bfs_move_block(sb, i, to + i))
+		if (bfs_move_block(sb, i, to + i - start))
 			return -EIO;
 
 	return 0;
@@ -166,7 +166,7 @@ struct buffer_head *bfs_bread(struct inode *inode, uint32_t block, int create)
 
 	/* get physical address and compute old blocks */
 	phys = bfs_inode->i_sblock + block;
-	old_blocks = bfs_inode->i_eblock - bfs_inode->i_sblock + 1;
+	old_blocks = bfs_inode->i_sblock ? bfs_inode->i_eblock - bfs_inode->i_sblock + 1 : 0;
 
 	/* asked block belongs to file */
 	if (!create) {

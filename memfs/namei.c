@@ -58,9 +58,11 @@ int memfs_add_entry(struct inode *dir, const char *name, size_t name_len, ino_t 
 	uint16_t rec_len;
 	uint32_t pos;
 
-	/* truncate name if needed */
+	/* check file name */
+	if (!name_len)
+		return -EINVAL;
 	if (name_len > MEMFS_NAME_LEN)
-		name_len = MEMFS_NAME_LEN;
+		return -ENAMETOOLONG;
 
 	/* compute record length */
 	rec_len = MEMFS_DIR_REC_LEN(name_len);
@@ -362,18 +364,25 @@ int memfs_rmdir(struct inode *dir, const char *name, size_t name_len)
 		return -ENOENT;
 	}
 
-	/* remove directories only and do not allow to remove '.' */
-	if (!S_ISDIR(inode->i_mode) || inode->i_ino == dir->i_ino) {
+	/* remove directories only */
+	if (!S_ISDIR(inode->i_mode)) {
 		vfs_iput(inode);
 		vfs_iput(dir);
-		return -EPERM;
+		return -ENOTDIR;
 	}
+
+	/* do not allow to remove '.' */
+	if (inode->i_ino == dir->i_ino) {
+		vfs_iput(inode);
+		vfs_iput(dir);
+		return -EINVAL;
+ 	}
 
 	/* directory must be empty */
 	if (!memfs_empty_dir(inode)) {
 		vfs_iput(inode);
 		vfs_iput(dir);
-		return -EPERM;
+		return -ENOTEMPTY;
 	}
 
 	/* remove entry */
@@ -457,7 +466,7 @@ int memfs_unlink(struct inode *dir, const char *name, size_t name_len)
 
 	/* remove regular files only */
 	if (S_ISDIR(inode->i_mode)) {
-		err = -EPERM;
+		err = -EISDIR;
 		goto out;
 	}
 
@@ -520,6 +529,7 @@ int memfs_symlink(struct inode *dir, const char *name, size_t name_len, const ch
 	/* add entry */
 	err = memfs_add_entry(dir, name, name_len, inode->i_ino);
 	if (err) {
+		inode->i_nlinks = 0;
 		vfs_iput(inode);
 		vfs_iput(dir);
 		return err;

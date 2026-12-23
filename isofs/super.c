@@ -77,7 +77,7 @@ int isofs_read_super(struct super_block *sb, void *data)
 	sbi->s_log_zone_size = log2(isofs_num723(pri->logical_block_size));
 	sbi->s_max_size = isofs_num733(pri->volume_space_size);
 	sbi->s_ninodes = 0;
-	sbi->s_firstdatazone = (isofs_num733(root_dir->extent) + isofs_num711(root_dir->ext_attr_length)) << sbi->s_log_zone_size;
+	sbi->s_firstdatazone = ((uint64_t) isofs_num733(root_dir->extent) + isofs_num711(root_dir->ext_attr_length)) << sbi->s_log_zone_size;
 	sb->s_magic = ISOFS_MAGIC;
 	sb->s_root_inode = NULL;
 	sb->s_op = &isofs_sops;

@@ -152,6 +152,7 @@ struct file_operations {
 };
 
 /* VFS block buffer protoypes */
+struct buffer_head *getblk(struct super_block *sb, uint32_t block);
 struct buffer_head *sb_bread(struct super_block *sb, uint32_t block);
 int bwrite(struct buffer_head *bh);
 void brelse(struct buffer_head *bh);
@@ -184,7 +185,7 @@ ssize_t vfs_readlink(struct inode *root, const char *pathname, char *buf, size_t
 int vfs_stat(struct inode *root, const char *filename, struct stat *statbuf);
 int vfs_access(struct inode *root, const char *pathname, int flags);
 int vfs_chmod(struct inode *root, const char *pathname, mode_t mode);
-int vfs_chown(struct inode *root, const char *pathname, uid_t uid, gid_t gid);
+int vfs_chown(struct inode *root, const char *pathname, uid_t uid, gid_t gid, int flags);
 int vfs_utimens(struct inode *root, const char *pathname, const struct timespec times[2], int flags);
 int vfs_open(struct inode *root, const char *pathname, int flags, mode_t mode, struct file **res_filp);
 int vfs_close(struct file *filp);

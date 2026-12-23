@@ -19,31 +19,25 @@ static inline int ext2_name_match(const char *name, size_t len, struct ext2_dir_
  */
 static struct buffer_head *ext2_find_entry(struct inode *dir, const char *name, size_t name_len, struct ext2_dir_entry **res_de)
 {
+	uint32_t offset, block, rec_len, blocksize = dir->i_sb->s_blocksize;
 	struct buffer_head *bh = NULL;
 	struct ext2_dir_entry *de;
-	uint32_t offset, block, pos;
 
 	/* read block by block */
-	for (block = 0, offset = 0, pos = 0; pos < dir->i_size; block++) {
+	for (block = 0; (off_t) block * blocksize < dir->i_size; block++) {
 		/* read next block */
 		bh = ext2_bread(dir, block, 0);
 		if (!bh)
 			continue;
 
 		/* read all entries in block */
-		while (offset < dir->i_size && offset < dir->i_sb->s_blocksize) {
+		for (offset = 0; offset < blocksize; offset += rec_len) {
 			/* check next entry */
 			de = (struct ext2_dir_entry *) (bh->b_data + offset);
-			if (le16toh(de->d_rec_len) <= 0) {
+			rec_len = le16toh(de->d_rec_len);
+			if (rec_len < EXT2_DIR_REC_LEN(1) || offset + rec_len > blocksize) {
 				brelse(bh);
 				return NULL;
-			}
-
-			/* skip null entry */
-			if (le32toh(de->d_inode) == 0) {
-				offset += le16toh(de->d_rec_len);
-				pos += le16toh(de->d_rec_len);
-				continue;
 			}
 
 			/* check name */
@@ -51,14 +45,9 @@ static struct buffer_head *ext2_find_entry(struct inode *dir, const char *name, 
 				*res_de = de;
 				return bh;
 			}
-
-			/* update offset */
-			offset += le16toh(de->d_rec_len);
-			pos += le16toh(de->d_rec_len);
 		}
 
-		/* reset offset and release block buffer */
-		offset = 0;
+		/* release block buffer */
 		brelse(bh);
 	}
 
@@ -75,9 +64,11 @@ static int ext2_add_entry(struct inode *dir, const char *name, size_t name_len, 
 	uint16_t rec_len;
 	uint32_t offset;
 
-	/* truncate name if needed */
+	/* check file name */
+	if (!name_len)
+		return -EINVAL;
 	if (name_len > EXT2_NAME_LEN)
-		name_len = EXT2_NAME_LEN;
+		return -ENAMETOOLONG;
 
 	/* compute record length */
 	rec_len = EXT2_DIR_REC_LEN(name_len);
@@ -475,11 +466,19 @@ int ext2_rmdir(struct inode *dir, const char *name, size_t name_len)
 	}
 
 	/* remove directories only and do not allow to remove '.' */
-	if (!S_ISDIR(inode->i_mode) || inode->i_ino == dir->i_ino) {
+	if (!S_ISDIR(inode->i_mode)) {
 		brelse(bh);
 		vfs_iput(inode);
 		vfs_iput(dir);
-		return -EPERM;
+		return -ENOTDIR;
+
+	/* do not allow to remove '.' */
+	if (inode->i_ino == dir->i_ino) {
+		brelse(bh);
+		vfs_iput(inode);
+		vfs_iput(dir);
+		return -EINVAL;
+ 	}
 	}
 
 	/* directory must be empty */
@@ -507,13 +506,11 @@ int ext2_rmdir(struct inode *dir, const char *name, size_t name_len)
 	inode->i_ctime = dir->i_ctime;
 	inode->i_nlinks = 0;
 	inode->i_dirt = 1;
-
 out:
 	brelse(bh);
 	vfs_iput(inode);
 	vfs_iput(dir);
-
-	return 0;
+	return err;
 }
 
 /*
@@ -584,7 +581,7 @@ int ext2_unlink(struct inode *dir, const char *name, size_t name_len)
 
 	/* remove regular files only */
 	if (S_ISDIR(inode->i_mode)) {
-		err = -EPERM;
+		err = -EISDIR;
 		goto out;
 	}
 
@@ -667,6 +664,7 @@ int ext2_symlink(struct inode *dir, const char *name, size_t name_len, const cha
 	/* add entry */
 	err = ext2_add_entry(dir, name, name_len, inode);
 	if (err) {
+		inode->i_nlinks = 0;
 		vfs_iput(inode);
 		vfs_iput(dir);
 		return err;

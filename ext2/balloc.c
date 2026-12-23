@@ -51,10 +51,10 @@ static struct buffer_head *ext2_read_block_bitmap(struct super_block *sb, uint32
 int ext2_new_block(struct inode *inode, uint32_t goal)
 {
 	struct ext2_sb_info *sbi = ext2_sb(inode->i_sb);
-	struct buffer_head *gdp_bh, *bitmap_bh;
+	struct buffer_head *gdp_bh, *bitmap_bh, *bh;
 	struct ext2_group_desc *gdp;
 	int grp_alloc_block, bgi;
-	uint32_t group_no;
+	uint32_t group_no, block;
 
 	/* adjust goal block */
 	if (goal < le32toh(sbi->s_es->s_first_data_block) || goal >= le32toh(sbi->s_es->s_blocks_count))
@@ -114,7 +114,18 @@ allocated:
 	inode->i_dirt = 1;
 
 	/* compute global position of block */
-	return grp_alloc_block + ext2_group_first_block_no(inode->i_sb, group_no);
+	block = grp_alloc_block + ext2_group_first_block_no(inode->i_sb, group_no);
+
+	/* memzero new block */
+	bh = getblk(inode->i_sb, block);
+	if (bh) {
+		memset(bh->b_data, 0, bh->b_size);
+		bh->b_uptodate = 1;
+		bh->b_dirt = 1;
+		brelse(bh);
+	}
+
+	return block;
 }
 
 /*

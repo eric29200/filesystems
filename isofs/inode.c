@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <errno.h>
+#include <string.h>
 #include <sys/types.h>
 
 #include "isofs.h"
@@ -55,7 +56,7 @@ struct inode *isofs_alloc_inode(struct super_block *sb)
 int isofs_read_inode(struct inode *inode)
 {
 	struct iso_directory_record *raw_inode;
-	int offset, frag1, err = 0;
+	int offset, frag1, len, err = 0;
 	char raw_inode_mem[4096];
 	struct buffer_head *bh;
 	uint32_t block;
@@ -67,12 +68,13 @@ int isofs_read_inode(struct inode *inode)
 		return -EIO;
 
 	/* get raw inode (= directory record) */
-	raw_inode = (struct iso_directory_record *) (bh->b_data + (inode->i_ino & (inode->i_sb->s_blocksize - 1)));
+	offset = inode->i_ino & (inode->i_sb->s_blocksize - 1);
+	raw_inode = (struct iso_directory_record *) (bh->b_data + offset);
+	len = isofs_num711(raw_inode->length);
 
 	/* if raw inode is on 2 blocks, copy it in memory */
-	if ((inode->i_ino & (inode->i_sb->s_blocksize - 1)) + raw_inode->length[0] > inode->i_sb->s_blocksize) {
+	if (offset + len > inode->i_sb->s_blocksize) {
 		/* copy first fragment */
-		offset = (inode->i_ino & (inode->i_sb->s_blocksize - 1));
 		frag1 = inode->i_sb->s_blocksize - offset;
 		memcpy(raw_inode_mem, bh->b_data + offset, frag1);
 
@@ -83,7 +85,7 @@ int isofs_read_inode(struct inode *inode)
 			return -EIO;
 
 		/* copy 2nd fragment */
-		memcpy(raw_inode_mem + frag1, bh->b_data, raw_inode->length[0] - frag1);
+		memcpy(raw_inode_mem + frag1, bh->b_data, len - frag1);
 		raw_inode = (struct iso_directory_record *) &raw_inode_mem[0];
 	}
 
@@ -99,8 +101,8 @@ int isofs_read_inode(struct inode *inode)
 	inode->i_size = isofs_num733(raw_inode->size);
 	inode->i_atime.tv_sec = inode->i_mtime.tv_sec = inode->i_ctime.tv_sec = isofs_date(raw_inode->date);
 	inode->i_atime.tv_nsec = inode->i_mtime.tv_nsec = inode->i_ctime.tv_nsec = 0;
-	isofs_i(inode)->i_first_extent = (isofs_num733(raw_inode->extent) + isofs_num711(raw_inode->ext_attr_length)) << isofs_sb(inode->i_sb)->s_log_zone_size;
-	isofs_i(inode)->i_backlink = 0xFFFFFFFF;
+	isofs_i(inode)->i_first_extent = ((uint64_t) isofs_num733(raw_inode->extent) + isofs_num711(raw_inode->ext_attr_length)) << isofs_sb(inode->i_sb)->s_log_zone_size;
+	isofs_i(inode)->i_backlink = (ino_t) -1;
 
 	/* set operations */
 	if (S_ISREG(inode->i_mode)) {

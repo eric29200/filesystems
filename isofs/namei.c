@@ -68,7 +68,7 @@ static struct buffer_head *isofs_find_entry(struct inode *dir, const char *name,
 
 		/* get directory entry and compute inode */
 		de = (struct iso_directory_record *) (bh->b_data + offset);
-		ino = (block << sb->s_blocksize_bits) + (offset & (sb->s_blocksize - 1));
+		ino = ((ino_t) block << sb->s_blocksize_bits) + (offset & (sb->s_blocksize - 1));
 		de_len = *((unsigned char *) de);
 
 		/* zero entry : go to next sector */
@@ -179,7 +179,7 @@ int isofs_lookup(struct inode *dir, const char *name, size_t name_len, struct in
 
 	/* save backlink */
 	if (backlink)
-		isofs_i(dir)->i_backlink = backlink;
+		isofs_i(*res_inode)->i_backlink = backlink;
 
 	vfs_iput(dir);
 	return 0;

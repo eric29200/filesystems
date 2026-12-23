@@ -345,6 +345,7 @@ int bfs_rename(struct inode *old_dir, const char *old_name, size_t old_name_len,
 
 		/* modify new directory entry inode */
 		new_de->d_ino = htole16(old_inode->i_ino);
+		new_bh->b_dirt = 1;
 
 		/* update new inode */
 		new_inode->i_nlinks--;

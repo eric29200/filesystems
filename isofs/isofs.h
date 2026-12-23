@@ -82,7 +82,7 @@ struct iso_directory_record {
 struct isofs_sb_info {
 	uint32_t				s_ninodes;
 	uint32_t				s_nzones;
-	uint32_t				s_firstdatazone;
+	uint64_t				s_firstdatazone;
 	uint32_t				s_log_zone_size;
 	uint32_t				s_max_size;
 };
@@ -91,8 +91,8 @@ struct isofs_sb_info {
  * ISOFS in memory inode.
  */
 struct isofs_inode_info {
-	uint32_t				i_first_extent;
-	uint32_t				i_backlink;
+	uint64_t				i_first_extent;
+	ino_t					i_backlink;
 	struct inode				vfs_inode;
 };
 
@@ -124,9 +124,9 @@ int isofs_getdents64(struct file *filp, void *dirp, size_t count);
 int isofs_num711(char *p);
 int isofs_num721(char *p);
 int isofs_num723(char *p);
-int isofs_num731(char *p);
-int isofs_num733(char *p);
-int isofs_date(char *p);
+uint32_t isofs_num731(char *p);
+uint32_t isofs_num733(char *p);
+time_t isofs_date(char *p);
 ino_t isofs_parent_ino(struct inode *inode);
 int isofs_name_translate(char *old, size_t old_len, char *new);
 

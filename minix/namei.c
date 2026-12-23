@@ -360,7 +360,7 @@ int minix_unlink(struct inode *dir, const char *name, size_t name_len)
 		vfs_iput(inode);
 		vfs_iput(dir);
 		brelse(bh);
-		return -EPERM;
+		return -EISDIR;
 	}
 
 	/* reset directory entry */
@@ -509,20 +509,28 @@ int minix_rmdir(struct inode *dir, const char *name, size_t name_len)
 		return -ENOENT;
 	}
 
-	/* remove directories only and do not allow to remove '.' */
-	if (!S_ISDIR(inode->i_mode) || inode->i_ino == dir->i_ino) {
+	/* remove directories */
+	if (!S_ISDIR(inode->i_mode)) {
 		brelse(bh);
 		vfs_iput(inode);
 		vfs_iput(dir);
-		return -EPERM;
+		return -ENOTDIR;
 	}
+
+	/* do not allow to remove '.' */
+	if (inode->i_ino == dir->i_ino) {
+		brelse(bh);
+		vfs_iput(inode);
+		vfs_iput(dir);
+		return -EINVAL;
+ 	}
 
 	/* directory must be empty */
 	if (!minix_empty_dir(inode)) {
 		brelse(bh);
 		vfs_iput(inode);
 		vfs_iput(dir);
-		return -EPERM;
+		return -ENOTEMPTY;
 	}
 
 	/* reset entry */

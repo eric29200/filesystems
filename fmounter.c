@@ -49,10 +49,15 @@ static int op_readlink(const char *pathname, char *buf, size_t bufsize)
 	/* get VFS data */
 	vfs_data = fuse_get_context()->private_data;
 
+	/* check buffer size */
+	if (bufsize == 0)
+		return -EINVAL;
+
 	/* read link */
-	err = vfs_readlink(vfs_data->sb->s_root_inode, pathname, buf, bufsize);
+	err = vfs_readlink(vfs_data->sb->s_root_inode, pathname, buf, bufsize - 1);
 	if (err < 0)
 		return err;
+	buf[err] = 0;
 
 	return 0;
 }
@@ -189,7 +194,7 @@ static int op_chown(const char *pathname, uid_t uid, gid_t gid, struct fuse_file
 	vfs_data = fuse_get_context()->private_data;
 
 	/* chown */
-	return vfs_chown(vfs_data->sb->s_root_inode, pathname, uid, gid);
+	return vfs_chown(vfs_data->sb->s_root_inode, pathname, uid, gid, AT_SYMLINK_FOLLOW);
 }
 
 /*
@@ -542,7 +547,7 @@ static int op_utimens(const char *pathname, const struct timespec tv[2], struct 
 	vfs_data = fuse_get_context()->private_data;
 
 	/* set timestamps */
-	return vfs_utimens(vfs_data->sb->s_root_inode, pathname, tv, 0);
+	return vfs_utimens(vfs_data->sb->s_root_inode, pathname, tv, AT_SYMLINK_FOLLOW);
 }
 
 /*

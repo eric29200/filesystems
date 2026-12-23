@@ -51,7 +51,7 @@ int isofs_getdents64(struct file *filp, void *dirp, size_t count)
 
 		/* get directory entry and compute inode */
 		de = (struct iso_directory_record *) (bh->b_data + offset);
-		ino = (block << sb->s_blocksize_bits) + (offset & (sb->s_blocksize - 1));
+		ino = ((ino_t) block << sb->s_blocksize_bits) + (offset & (sb->s_blocksize - 1));
 		de_len = *((unsigned char *) de);
 
 		/* zero entry : go to next sector */

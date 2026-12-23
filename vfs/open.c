@@ -115,7 +115,8 @@ int vfs_chmod(struct inode *root, const char *pathname, mode_t mode)
 		mode = inode->i_mode;
 
 	/* change mode */
-	inode->i_mode = mode;
+	inode->i_mode = (inode->i_mode & S_IFMT) | (mode & ~S_IFMT);
+	inode->i_ctime = current_time();
 
 	/* release inode */
 	inode->i_dirt = 1;
@@ -127,18 +128,21 @@ int vfs_chmod(struct inode *root, const char *pathname, mode_t mode)
 /*
  * Change file's owner.
  */
-int vfs_chown(struct inode *root, const char *pathname, uid_t uid, gid_t gid)
+int vfs_chown(struct inode *root, const char *pathname, uid_t uid, gid_t gid, int flags)
 {
 	struct inode *inode;
 
 	/* get inode */
-	inode = vfs_namei(root, NULL, pathname, 1);
+	inode = vfs_namei(root, NULL, pathname, flags & AT_SYMLINK_NOFOLLOW ? 0 : 1);
 	if (!inode)
 		return -ENOENT;
 
 	/* change uid and gid */
-	inode->i_uid = uid;
-	inode->i_gid = gid;
+	if (uid != (uid_t) -1)
+		inode->i_uid = uid;
+	if (gid != (gid_t) -1)
+		inode->i_gid = gid;
+	inode->i_ctime = current_time();
 
 	/* release inode */
 	inode->i_dirt = 1;

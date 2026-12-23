@@ -9,28 +9,19 @@
 /*
  * Get first free bit in a bitmap block.
  */
-static inline int bfs_get_free_bitmap(char *bitmap, size_t bitmap_len)
+static inline int bfs_get_free_bitmap(char *bitmap, size_t nbits)
 {
-	uint32_t *bits = (uint32_t *) bitmap;
-	register int i, j;
+	size_t i;
 
-	/* compute double words */
-	for (i = 0; i < bitmap_len / 4; i++)
-		if (bits[i] != 0xFFFFFFFF)
-			for (j = 0; j < 32; j++)
-				if (!(bits[i] & (0x1 << j)))
-					return 32 * i + j;
-
-	/* compute remaining bytes */
-	for (i = bitmap_len / 4; i < bitmap_len; i++)
-		if (!(bits[i] & (0x1 << j)))
+	for (i = 0; i < nbits; i++)
+		if (!(bitmap[i / 8] & (0x1 << (i % 8))))
 			return i;
 
 	return -1;
 }
 
 /*
- * Create a new Minix inode.
+ * Create a new BFS inode.
  */
 struct inode *bfs_new_inode(struct super_block *sb)
 {
@@ -44,7 +35,7 @@ struct inode *bfs_new_inode(struct super_block *sb)
 		return NULL;
 
 	/* get free ino in bitmap */
-	ino = bfs_get_free_bitmap(sbi->s_imap, sbi->s_lasti);
+	ino = bfs_get_free_bitmap(sbi->s_imap, sbi->s_lasti + 1);
 
 	/* no free inode */
 	if (ino == -1) {
